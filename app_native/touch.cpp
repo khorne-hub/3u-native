@@ -569,6 +569,12 @@ const float KNOB = .45f;            // the stick's knob, in its base's radius
 // port's runtime/touch.cpp
 const float RUN_ON = 1.6f, RUN_OFF = 1.45f, LOCK_AT = 2.4f, LOCK_R = .42f, LOCK_GRAB = .55f, LOCK_EDGE = .02f;
 const float LOCK_UP = .7f;  // (the thumb's way within about 45 degrees of straight up: the circle shows)
+// (fix1208) A control's R pressed while the run holds R (the stick's rim, its lock, the Run button) is a press of its own
+// for the game: R lets go for RUN_R_GAP and two of the game's frames (at most RUN_R_GAP_MAX), then comes back. The run's
+// R held through it was no new press: what R does from a stance the game counts as sheathed did nothing with a thumb past
+// the stick's rim (the MHGU port's Valor Sheathe slash, gu-native's Discord; the same in its runtime/touch.cpp).
+// Sprinting, it is a short step of the run
+const uint64_t RUN_R_GAP = 50 * MS, RUN_R_GAP_MAX = 250 * MS;
 const uint64_t RUN_X_WAIT = 400 * MS;  // (X pressed: no run's R until this long after, but for X + A in a run whose R
                                        // was held this long already: frame_input)
 const uint64_t RUN_L_WAIT = 70 * MS;   // (a touch L in a village: no run's R until two game frames after, or this long
@@ -1522,6 +1528,11 @@ struct State {
     bool rim;                // the thumb past the rim runs (RUN_ON, down to RUN_OFF)
     uint64_t run_x_until;    // an attack that draws the weapon (X) was pressed: no run's R until then
     uint64_t run_t0;         // when the run's R began (held since: a sprint going on, which X + A doesn't stop)
+    bool r_own;              // (fix1208) a control's R in the last update (the run's apart)
+    uint64_t r_gap_until;    // (fix1208) a control's R came while the run held R: no R at all until then and two of the
+    uint64_t r_gap_frame;    // game's frames after r_gap_frame, RUN_R_GAP_MAX at most (r_gap_max), so that it comes to
+    uint64_t r_gap_max;      // the game anew; a tap let go meanwhile is owed (r_gap_owed): given as the gap ends, if
+    bool r_gap_owed;         // neither the run nor a control holds R then
     uint64_t run_l_frame, run_l_ns;  // the game's frame and the time an L of the touch controls was last pressed
     float fx, fy;            // the stick's thumb where it is (the knob stops at the rim)
     uint64_t item_flash;
@@ -1868,9 +1879,12 @@ uint64_t slide_lead(const Finger &f) {
     if (now - f.t0 >= SLIDE_LEAD && (!g_frames_fed || frames_ok(f.f0 + SLIDE_LEAD_FRAMES))) return 0;
     return std::max(now + MS, f.t0 + SLIDE_LEAD);
 }
+// (fix1208) Only with the Insect Glaive, in MH4U and MHXX: MH3U has none, so here a slide from R gives both at once, as
+// up to 1.0.1.1 (1.0.2 made every weapon wait 300 ms: R + X and R + A slid onto came late)
+bool r_lead_weapon() { return false; }
 bool r_onto_attacks(int from, int from_part, int to) {
     const bool from_r = from == C_R || (from == C_CORNER && from_part == 3);
-    return from_r && slide_group(to, 0) == C_ATTACK && g_game.weapon_drawn == 1;
+    return from_r && slide_group(to, 0) == C_ATTACK && g_game.weapon_drawn == 1 && r_lead_weapon();
 }
 // A finger slid to (x, y) with show_slide_both (slide_group): onto a button of another group, what it pressed as it
 // left the one it landed on stays pressed with that one; back onto the first, that alone; along a group, from one of its
@@ -2968,7 +2982,9 @@ bool finger_event(const SDL_Event &e) {
             if (c == C_SCREEN) touch_toggle_bottom();
             if (c == C_TOWN) town_open(false);
             if (c == C_TREE) weapon_tree_open(false);  // (1.0.2: the Smithy's weapon tree)
-            if (c == C_ITEML || c == C_ITEMR) item_swipe(s, c == C_ITEMR ? 1 : -1), f->rep = now + 420 * MS;
+            // (an arrow: the item on its side, as L+A and L+Y - the right one A's way. Up to 1.0.2.6 they took a swipe's way,
+            // which turns the bar against the finger as the strip follows it, and each arrow brought the other side's item)
+            if (c == C_ITEML || c == C_ITEMR) item_step(s, c == C_ITEMR ? 1 : -1), f->rep = now + 420 * MS;
             if (c == C_LOCKON) lock_toggle("the Lock-on button");  // (as it lands; lit while held, presses nothing)
             if (c == C_MAPTOG) map_toggle();
             // (a button a tap holds down, Layout.hold: this tap holds it, what it presses now staying pressed after the
@@ -3079,7 +3095,7 @@ bool finger_event(const SDL_Event &e) {
                 // (from Guard with the weapon out and show_guard_slide: R kept, R + X, R + A; from Run: the attack
                 // alone, a draw attack, the run's R let go; from Evade: the attack)
                 f->keep = f->ctl == C_R && guard_slide(s) ? BTN_R : 0;
-                f->join_ns = f->keep ? slide_lead(*f) : 0;  // (1.0.2: R held a moment before the attack, slide_lead)
+                f->join_ns = f->keep && r_lead_weapon() ? slide_lead(*f) : 0;  // (R first a moment: slide_lead)
                 f->ctl = c, f->part = part, recompute_held(s);
                 if (f->keep) {
                     haptics_tap();
@@ -3187,7 +3203,7 @@ void frame_input(State &s, bool controller, UiInput &out) {
     // lifting the finger closes it); a held arrow of the bar turns it again
     for (Finger &f : s.f) {
         if (f.kind == F_BUTTON && (f.ctl == C_ITEML || f.ctl == C_ITEMR) && !f.done && f.rep && now >= f.rep) {
-            item_swipe(s, f.ctl == C_ITEMR ? 1 : -1);  // (held: an item every 170 ms, as a held d-pad in the game's menus)
+            item_step(s, f.ctl == C_ITEMR ? 1 : -1);  // (held: an item every 170 ms, as a held d-pad in the game's menus)
             f.rep = now + 170 * MS;
             haptics_tap();
         }
@@ -3449,7 +3465,25 @@ void frame_input(State &s, bool controller, UiInput &out) {
                                               : now - s.run_l_ns < RUN_L_WAIT);
             s.run = want && (keep || now >= s.run_x_until) && !town_l;
             if (s.run && !ran) s.run_t0 = now;
-            if (s.run) b |= BTN_R;
+            const bool r_own = (b & BTN_R) != 0;  // (fix1208: a control's R, RUN_R_GAP)
+            if (r_own && !s.r_own && ran && s.run && !s.r_gap_until) {
+                s.r_gap_until = now + RUN_R_GAP, s.r_gap_frame = g_frames, s.r_gap_max = now + RUN_R_GAP_MAX;
+                s.r_gap_owed = false;
+                if (g_set.debug) fprintf(stderr, "[touch] run: R pressed by a control while the run held it: R let go a moment (a new press)\n");
+            }
+            s.r_own = r_own;
+            bool gap = false;
+            if (s.r_gap_until) {
+                gap = now < s.r_gap_max && (now < s.r_gap_until || !frames_ok(s.r_gap_frame + 2));
+                if (gap) {
+                    b &= ~(uint64_t)BTN_R, s.r_gap_owed |= r_own;
+                } else {
+                    if (s.r_gap_owed && !r_own && !s.run) pulse(s, BTN_R, min_press());  // (a tap let go in the gap: its R)
+                    s.r_gap_until = 0, s.r_gap_owed = false;
+                    if (g_set.debug) fprintf(stderr, "[touch] run: R back after its gap\n");
+                }
+            }
+            if (s.run && !gap) b |= BTN_R;
             static bool said_x, said_run, said_keep;  // (the log: once a change, what held R said as it lets go too)
             static const char *said_why = "";
             if (g_set.debug && keep && s.run && !said_keep) fprintf(stderr, "[touch] run: R kept with X + A (a sprint: the game's R + X + A)\n");

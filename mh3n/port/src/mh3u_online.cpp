@@ -32,8 +32,10 @@
 // console is their master (0x0083a2cc: + 0xf1 its own number), so each player sees them elsewhere. Here, per area of the
 // map, one player is their master (the first one there: claims over the room's port messages, as MHGU's emsync.c and
 // MH4U's online.cpp): its game marks the area's small monsters synced and its own, the others' synced and the master's,
-// so their copies replay what it sends; alone in an area, as the game made them. The hook point on the monsters'
-// receive drops a small monster's message on its master's game and from a player in another area.
+// so their copies replay what it sends. Only that area's small monsters, only while this hunter stands there with
+// another one; when this hunter's area changes, at once (before the areas settle), and at any other moment, the
+// monsters marked get their own fields back and no other one is written. The hook point on the monsters' receive lets
+// a small monster's message through only into a copy marked to follow, from the master it follows, in its area.
 #include "mh3u_online.h"
 
 #include "hooks.h"
@@ -126,6 +128,11 @@ struct State {
     Settings own, host;
     bool have_host = false;
     int trace = 0;
+    // (tests, one game alone: mh3u_online_test_state 1 marks the area's small monsters as their master would, 2 as a
+    // follower would, offline and with no other hunter there; mh3u_online_test_old 1 as 1.0.2.6 did: every small
+    // monster of the slots, kept until the areas settle, no cut when this hunter's area changes)
+    int test_state = 0;
+    bool test_old = false;
     Platform* platform = nullptr;
     void (*log)(const std::string&) = nullptr;
     u32 table = 0;
@@ -144,14 +151,23 @@ struct State {
     bool master = false;      // master of the area's small monsters
     bool claiming = false;    // our claim (kept while we stay in the area)
     int sync_state = -1;      // 0 alone (the game's way), 1 runs them, 2 follows (the last said)
+    int master_slot = -1;     // whose small monsters this console's copies follow (sync_state 2)
     int me = -1;
     double sync_last = 0, claim_sent_at = 0;
     int sent_area = -2, sent_claim = -1;
     struct SlotArea {
-        int stable = -1, cand = -1;
+        int stable = -1, cand = -1, raw = -1;
         double since = 0;
     };
     std::array<SlotArea, 4> slot_areas{};
+    // the small monsters this file marked, each with its own fields from before (put back on unmarking)
+    struct Marked {
+        u32 unit = 0, status = 0;
+        u16 id = 0;
+        u32 synced = 0;   // its flag 8
+        u8 runs = 1, master = 0;
+    };
+    std::vector<Marked> marked;
     struct Claim {
         double at = -1e9;
         int area = -1;
@@ -402,10 +418,58 @@ void MarkSmall(RCtx* ctx, u32 status, int state, int master_slot) {
     if (rd8(ctx, status + ST_MASTER) != master) wr8(ctx, status + ST_MASTER, master);
 }
 
-void ForEachSmall(RCtx* ctx, int state, int master_slot) {
+State::Marked* FindMarked(u32 unit, u32 status, u16 id) {
+    for (State::Marked& m : st.marked) {
+        if (m.unit == unit && m.status == status && m.id == id) return &m;
+    }
+    return nullptr;
+}
+
+/// A marked small monster's own fields back (flag 8, whether this console runs it, its master).
+void Unmark(RCtx* ctx, const State::Marked& m) {
+    const u32 flags = rd32(ctx, m.status + ST_FLAGS), want = (flags & ~F_SYNCED) | m.synced;
+    if (want != flags) wr32(ctx, m.status + ST_FLAGS, want);
+    if (rd8(ctx, m.status + ST_RUNS_HERE) != m.runs) wr8(ctx, m.status + ST_RUNS_HERE, m.runs);
+    if (rd8(ctx, m.status + ST_MASTER) != m.master) wr8(ctx, m.status + ST_MASTER, m.master);
+}
+
+/// Every marked small monster still in sEnemy's slots (the same unit, status block and id) gets its own fields back,
+/// and the list is emptied (one gone from the slots is never written again). With `state` > 0, those of `keep_area`
+/// stay marked (the caller marks them again). Returns how many got their fields back.
+int UnmarkAll(RCtx* ctx, int state = 0, int keep_area = -1) {
+    const u32 sen = rd32(ctx, SENEMY);
+    std::vector<State::Marked> kept;
+    int n = 0;
+    for (u32 k = 0; HeapPointer(sen) && k < ENEMY_SLOT_COUNT; ++k) {
+        const u32 unit = rd32(ctx, sen + ENEMY_SLOTS + 4 * k), status = SmallStatus(ctx, unit);
+        if (status == 0) continue;
+        const State::Marked* m = FindMarked(unit, status, static_cast<u16>(rd16(ctx, status + ST_NET_ID)));
+        if (m == nullptr) continue;
+        if (state > 0 && keep_area >= 0 && static_cast<int>(rd8(ctx, unit + MONSTER_AREA)) == keep_area) {
+            kept.push_back(*m);
+            continue;
+        }
+        Unmark(ctx, *m);
+        ++n;
+    }
+    st.marked.swap(kept);
+    return n;
+}
+
+/// The small monsters of `area` marked for `state` (1 runs them here, 2 follows `master_slot`), their own fields kept
+/// first; the marked ones of any other area get theirs back.
+void MarkArea(RCtx* ctx, int state, int area, int master_slot) {
+    if (!st.test_old) UnmarkAll(ctx, state, area);
     const u32 sen = rd32(ctx, SENEMY);
     for (u32 k = 0; HeapPointer(sen) && k < ENEMY_SLOT_COUNT; ++k) {
-        if (const u32 status = SmallStatus(ctx, rd32(ctx, sen + ENEMY_SLOTS + 4 * k))) MarkSmall(ctx, status, state, master_slot);
+        const u32 unit = rd32(ctx, sen + ENEMY_SLOTS + 4 * k), status = SmallStatus(ctx, unit);
+        if (status == 0 || (!st.test_old && static_cast<int>(rd8(ctx, unit + MONSTER_AREA)) != area)) continue;
+        const u16 id = static_cast<u16>(rd16(ctx, status + ST_NET_ID));
+        if (FindMarked(unit, status, id) == nullptr) {
+            st.marked.push_back({unit, status, id, rd32(ctx, status + ST_FLAGS) & F_SYNCED,
+                                 static_cast<u8>(rd8(ctx, status + ST_RUNS_HERE)), static_cast<u8>(rd8(ctx, status + ST_MASTER))});
+        }
+        MarkSmall(ctx, status, state, master_slot);
     }
 }
 
@@ -437,19 +501,25 @@ void SendClaim(int me, int area, bool claim) {
 }
 
 /// Once a frame (at most every 33 ms): every hunter's area (debounced 0.7 s), who runs this area's small monsters, and
-/// their marks.
+/// their marks: only while this console's hunter stands in an area with another hunter, only on that area's small
+/// monsters. At any other moment (alone, the sync off, out of the quest, offline, and at once when this hunter's area
+/// changes, before the 0.7 s) every monster marked here gets its own fields back, and no other one is written (MH4U's
+/// and MHXX's 1.0.2.6 marks outlived a change of area and the game kept that monster past its area's end: crashes).
 void SyncFrame(RCtx* ctx, bool in_quest) {
     const double now = NowS();
     if (now - st.sync_last < 0.033 && now >= st.sync_last) return;
     st.sync_last = now;
     const bool online = st.platform != nullptr && st.platform->LocalWirelessRole() != 0;
     if (st.platform != nullptr) ClaimsIn();
-    if (!st.sync_small || !online || !in_quest) {
-        if (st.area >= 0 && in_quest && st.sync_state > 0) {
-            ForEachSmall(ctx, 0, st.me);  // (turned off in a quest: back to the game's own way)
-            Log("small monsters: as the game runs them again");
+    const bool testing = st.test_state == 1 || st.test_state == 2;
+    if (!st.sync_small || !(online || testing) || !in_quest) {
+        if (!st.marked.empty()) {
+            const int n = in_quest ? UnmarkAll(ctx) : 0;
+            st.marked.clear();
+            Log(fmt::format("small monsters: as the game runs them again ({} given their own marks back)", n));
         }
-        st.area = -1, st.claiming = st.master = false, st.sync_state = -1, st.sent_area = -2, st.sent_claim = -1;
+        st.area = -1, st.claiming = st.master = false, st.sync_state = -1, st.master_slot = -1, st.sent_area = -2,
+        st.sent_claim = -1;
         return;
     }
     const u32 game = rd32(ctx, SGAME), sp = rd32(ctx, SPLAYER);
@@ -461,6 +531,7 @@ void SyncFrame(RCtx* ctx, bool in_quest) {
         const u32 state = HeapPointer(unit) ? rd32(ctx, unit + HUNTER_STATE) : 0;
         const int v = HeapPointer(state) ? rd8(ctx, state + HUNTER_AREA) : -1;
         State::SlotArea& a = st.slot_areas[static_cast<std::size_t>(i)];
+        a.raw = v;
         if (v == a.stable) {
             a.cand = v;
         } else if (v != a.cand) {
@@ -490,7 +561,12 @@ void SyncFrame(RCtx* ctx, bool in_quest) {
         st.sent_area = area, st.sent_claim = st.claiming, st.claim_sent_at = now;
     }
     st.area = area, st.master = st.claiming;
-    const int state = here <= 1 || !in_area ? 0 : st.master ? 1 : master_slot >= 0 ? 2 : 0;
+    // this hunter's area as read now: a change cuts the sync at once (the game lets the old area's monsters go as the
+    // new one comes; none of them may be left marked), the claims wait for STABLE_S
+    const bool settled = in_area && (st.test_old || st.slot_areas[static_cast<std::size_t>(me)].raw == area);
+    int state = !settled || here <= 1 ? 0 : st.master ? 1 : master_slot >= 0 ? 2 : 0;
+    if (testing) state = settled ? st.test_state : 0, master_slot = state == 2 ? (me == 0 ? 1 : 0) : -1;
+    st.master_slot = state == 2 ? master_slot : -1;
     if (state != st.sync_state) {
         Log(fmt::format("small monsters: player {}, area {}, {} hunter(s) here: {}", me, area, here,
                         state == 0 ? "local (as the game runs them)"
@@ -498,7 +574,17 @@ void SyncFrame(RCtx* ctx, bool in_quest) {
                                      : fmt::format("follow player {}", master_slot)));
         st.sync_state = state;
     }
-    ForEachSmall(ctx, state, master_slot);
+    if (state == 0) {
+        if (!st.marked.empty()) {
+            const int n = UnmarkAll(ctx);
+            if (st.trace != 0) {
+                Log(fmt::format("small monsters: {} given their own marks back ({})", n,
+                                !settled ? "this hunter's area changing" : "alone in the area"));
+            }
+        }
+        return;
+    }
+    MarkArea(ctx, state, area, master_slot);
 }
 
 // ── Research
@@ -590,6 +676,12 @@ bool SetOption(const std::string& key, const std::string& value) {
     } else if (key == "sync_small_monsters") {
         st.sync_small = !(value == "0" || value == "off" || value == "false" || value == "no");
         return true;
+    } else if (key == "mh3u_online_test_state") {
+        st.test_state = std::atoi(value.c_str());
+        return true;
+    } else if (key == "mh3u_online_test_old") {
+        st.test_old = IsOn(value);
+        return true;
     } else if (key == "mh3u_online_trace") {
         st.trace = value == "dump" ? 2 : IsOn(value) ? 1 : 0;
     } else {
@@ -599,22 +691,30 @@ bool SetOption(const std::string& key, const std::string& value) {
     return true;
 }
 
+// The monsters' receive (r1 the sender's player number, r2 the message: + 4 the monster's network id). The game never
+// sends a small monster's message (it makes none of them synced): every one comes from a console that syncs them. This
+// console takes one only into a copy it marked to follow, in its own area, from the master it follows there; any other
+// (the sync off or this console running them, another area, the area changing, a monster not marked here, a sender
+// out of range) is dropped, so nothing from the room reaches a small monster the game runs itself.
 void EmReceive(RCtx* ctx, RFunc original) {
-    if (st.area >= 0 && st.sync_state > 0) {
-        const u32 sen = rd32(ctx, SENEMY);
-        const u16 id = rd16(ctx, ctx->r[2] + 4);
-        for (u32 k = 0; HeapPointer(sen) && id != 0xffff && k < ENEMY_SLOT_COUNT; ++k) {
-            const u32 status = SmallStatus(ctx, rd32(ctx, sen + ENEMY_SLOTS + 4 * k));
-            if (status == 0 || rd16(ctx, status + ST_NET_ID) != id) continue;
-            const int sender = static_cast<int>(ctx->r[1]);
-            if (st.master || sender < 0 || sender > 3 ||
-                st.slot_areas[static_cast<std::size_t>(sender)].stable != st.area) {
-                if (st.trace >= 2) Log(fmt::format("small monsters: a message from player {} dropped", sender));
-                rc_hook_return(ctx);
-                return;
+    const u32 sen = rd32(ctx, SENEMY), message = ctx->r[2];
+    const u16 id = message != 0 ? static_cast<u16>(rd16(ctx, message + 4)) : 0xffff;
+    for (u32 k = 0; HeapPointer(sen) && id != 0xffff && k < ENEMY_SLOT_COUNT; ++k) {
+        const u32 unit = rd32(ctx, sen + ENEMY_SLOTS + 4 * k), status = SmallStatus(ctx, unit);
+        if (status == 0 || rd16(ctx, status + ST_NET_ID) != id) continue;
+        const int sender = static_cast<int>(ctx->r[1]);
+        const bool take = st.sync_state == 2 && sender >= 0 && sender <= 3 && sender == st.master_slot &&
+                          st.slot_areas[static_cast<std::size_t>(sender)].stable == st.area &&
+                          static_cast<int>(rd8(ctx, unit + MONSTER_AREA)) == st.area && FindMarked(unit, status, id) != nullptr;
+        if (!take) {
+            if (st.trace >= 2) {
+                Log(fmt::format("small monsters: a message from player {} dropped (state {}, monster {} in area {})",
+                                sender, st.sync_state, id, rd8(ctx, unit + MONSTER_AREA)));
             }
-            break;
+            rc_hook_return(ctx);
+            return;
         }
+        break;
     }
     original(ctx);
 }

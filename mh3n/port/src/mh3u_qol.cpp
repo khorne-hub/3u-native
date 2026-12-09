@@ -764,8 +764,53 @@ void CancelStep(RCtx* ctx, u32 hunter, u32 pad) {
                     (held & PAD_STICK) && flex ? "the stick" : (pressed & PAD_B) ? "B" : "a button"));
 }
 
+// ── A hunter's body type out of the game's tables (fix1208: the Tavern's crash) ──
+// The body type (0 male, 1 female) picks a hunter's model paths: 0x0029e6e0 builds "arc\player\mod\%s\..." with the
+// table of "m" and "f" at 0x00b05388 indexed by it, through sprintf (0x001085b8). The town reads it from the hunter
+// masked (0x00896ee0: & 1), but the Tavern's lobby builds the local hunter from the save's own byte (sUserData + 0x18,
+// the save's byte 4: 0x005cc34c -> 0x00909114, which copies it to the hunter's state + 0x54 as it is), and so do the
+// lobby's other hunters from theirs. A save with another value there (a cheat or an edited save) read a pointer past
+// the table: a player's log, every time at the Tavern, "bad guest memory access at 0x65645c74 (lr 0x001085d4)", which
+// is what 0x00b05388 + 4 x 180 holds (the text "t\de" of "event\de%03d"). Here, before each frame of the game's and at
+// each hunter's input step: a value over 1, in the save's byte or in a hunter's state, gets its low bit (the body
+// type the town shows), and the log says so once for each.
+constexpr u32 USER_BODY = 0x18;   // u8: sUserData's copy of the save's byte 4, the hunter's body type
+constexpr u32 STATE_BODY = 0x54;  // u8: the hunter state's body type (0x00909114, 0x008d2c08's model paths)
+
+void FixBody(RCtx* ctx, u32 address, const char* what) {
+    const u8 body = static_cast<u8>(rd8(ctx, address));
+    if (body <= 1) return;
+    wr8(ctx, address, body & 1u);
+    static int told = 0;
+    if (told < 8) {
+        ++told;
+        Log(fmt::format("hunter: {} had the body type {} (the game's model tables have 0 and 1: a cheat or an edited "
+                        "save); {} now, as the town shows it, so that the Tavern and the other hunters' models don't "
+                        "crash the game", what, body, body & 1u));
+    }
+}
+
+void BodyStep(RCtx* ctx, u32 hunter) {
+    if (hunter != 0) {
+        const u32 state = HeapPointer(hunter) ? rd32(ctx, hunter + HUNTER_STATE) : 0;
+        if (HeapPointer(state)) FixBody(ctx, state + STATE_BODY, "a hunter");
+        return;
+    }
+    const u32 user = rd32(ctx, SUSERDATA);
+    if (HeapPointer(user)) FixBody(ctx, user + USER_BODY, "the save's hunter");
+    const u32 players = rd32(ctx, SPLAYER);
+    if (!HeapPointer(players)) return;
+    for (u32 i = 0; i < PLAYER_COUNT; ++i) {
+        const u32 unit = rd32(ctx, players + SPLAYER_UNITS + 4 * i);
+        if (!HeapPointer(unit)) continue;
+        const u32 state = rd32(ctx, unit + HUNTER_STATE);
+        if (HeapPointer(state)) FixBody(ctx, state + STATE_BODY, "a hunter");
+    }
+}
+
 void PlayerInput(RCtx* ctx, RFunc original) {
     const u32 hunter = ctx->r[0];
+    BodyStep(ctx, hunter);  // (a hunter of the lobby's, before its step loads its models)
     const u32 pad = rd32(ctx, SAPPPAD);
     if ((options.flex_cancel || options.sharpen_cancel) && HeapPointer(pad) && hunter == LocalHunter(ctx)) {
         if (roll_pending) {  // (the frame after the sharpening's cancel: B again for this step, put back after it)
@@ -1421,6 +1466,7 @@ bool Active() {
 
 void Frame(RCtx* ctx) {
     if (!active) return;
+    BodyStep(ctx, 0);  // (the save's body type and the hunters', before the game's frame: the Tavern's models)
     AimStep(ctx);  // (before the hunter's step: its aim's turn)
     EndWaitStep(ctx);
     RewardsStep(ctx);
