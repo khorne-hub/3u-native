@@ -49,6 +49,20 @@ Habla con otros jugadores y pide ayuda en el [Discord](https://discord.gg/sk5xEj
   dorado del ícono del MH3U
 - La pantalla táctil también puede ir al lado del juego, debajo o en una esquina (movida, con otro tamaño, transparente u
   oculta), o en la segunda pantalla de un aparato con dos
+- **SGSR 1** (engranaje, **Gráficos y audio**, **Filtro de escalado**): Snapdragon Game Super Resolution 1 agranda la
+  pantalla de arriba en una sola pasada, más liviano que FSR 1, en cualquier GPU, con su propia **Nitidez de SGSR 1**
+  (80 % por defecto). En el teléfono el filtro también tiene **Píxeles nítidos**
+- **Resolución 3D por encima de la pantalla:** **Resolución 3D** también tiene 125, 150 y 200 % (en rojo): la imagen se
+  dibuja más grande y se achica, más nítida, pero usa más GPU y memoria y puede bajar los FPS, calentar el teléfono o
+  cerrar el juego. Bajo tu responsabilidad
+- **Viñeta** (engranaje, **Gráficos y audio**, **Color**, apagada por defecto): las esquinas de la pantalla de arriba más
+  oscuras, de 0 a 100, nunca la pantalla táctil ni este menú
+- **Límite de calor** (engranaje, **Gráficos y audio**, y en la pantalla de creación, el mismo ajuste): **Normal**, para
+  teléfonos, o **Alto (ventilador)**, solo para equipos con ventilador como las consolas portátiles: el juego no manda
+  sus hilos a los núcleos de ahorro y sube los relojes antes, y la creación en el teléfono aguanta un escalón de calor
+  más y pausa con la batería a 52 °C en vez de 47 °C. En un teléfono sin ventilador puede calentarse demasiado y gastar
+  la batería más rápido: bajo tu responsabilidad
+- **Tamaño del contador de FPS:** Chico, Mediano (por defecto) o Grande
 
 ### Controles táctiles
 
@@ -77,6 +91,25 @@ Habla con otros jugadores y pide ayuda en el [Discord](https://discord.gg/sk5xEj
 - **La cámara arriba y abajo, también en tierra:** deslizar hacia arriba o abajo mueve la cámara suave por las seis alturas
   del juego (los pasos de la cruceta, sin los saltos); bajo el agua gira hacia todos lados y te hace nadar arriba y abajo,
   y aparece el medidor de aire
+- **Juegos de imágenes, por nombre y por arma:** una imagen con el nombre de un botón va sola a ese botón al agregarla:
+  `<botón>.png`, como `attack.png`, `dodge.png`, `guard.png`, `sheathe.png`, `stick.png`, `stick_knob.png`,
+  `menupad.png`, `ml.png` o `combo1.png` (la ventana **Imagen** del editor dice el nombre de cada botón). Con un arma
+  adelante, `<arma>-<botón>.png`, se ve solo con esa arma en la mano: `gs`, `ls`, `sns`, `db`, `hammer`, `hh`, `lance`, `gl`, `sa`, `lbg`, `hbg`, `bow` (por ejemplo `gs-attack.png`,
+  `bow-fire.png`). En Android, **Agregar imágenes** toma una carpeta entera de una vez; en PC, varios archivos. Los
+  nombres son los mismos en los ports de MHGU, MHXX, MH4U y MH3U, así un juego se puede compartir (exporta un perfil para
+  compartirlo con sus imágenes)
+- **Una imagen en cada botón:** las pestañas del pad del menú (L y R) y SELECT también llevan una, y el editor las mueve
+  y les cambia el tamaño por separado. **Letras**, en la ventana **Imagen**, dibuja las letras de un botón (A+X) sobre tu
+  imagen
+- **Nombres de perfiles:** la página de un perfil, **Nombre**: un nombre tuyo (Arco, Lanza, Emulador...), que se ve en
+  las listas
+- **Botón de correr solo** (engranaje, **Controles**, **Botones en la pantalla**, apagado por defecto): un toque arranca
+  una carrera que sigue sola; otro toque, la palanca, el arma o un menú la terminan
+- **ZR abre el chat en los pueblos:** la ZR táctil en un pueblo abre el chat con el teclado, para escribir una línea en
+  el acto; en una misión funciona como antes
+- **Confirmar y Volver en menús** (engranaje, **Controles**, **Botones en la pantalla**, activado por defecto): con un
+  menú del juego abierto y la pantalla táctil oculta, dos placas, **Volver (B)** y **Confirmar (A)**, donde la pantalla
+  no tiene esos botones; también en el modo de pantalla única (START, las listas), junto a la línea de ayuda
 
 ### Mandos y teclado
 
@@ -95,6 +128,9 @@ Habla con otros jugadores y pide ayuda en el [Discord](https://discord.gg/sk5xEj
 - **Las barras de vida de los monstruos**, con los nombres del juego
 - **Los monstruos siempre en el mapa**, como con una bola de pintura
 - **El arco dispara al monstruo** que tiene enfrente el cazador
+- **Árbol de armas: mostrar lo que sigue** (engranaje, **Gráficos y audio**, **Pantalla y HUD**, **Ayudas de caza**,
+  apagado por defecto): el árbol de armas nombra cada mejora de la línea, con sus datos y materiales, en vez de un "?"
+  después del paso siguiente
 
 ### Comodidades (todas opcionales)
 
@@ -201,6 +237,17 @@ y **Jugar** abre el juego. **Estos dos archivos se hacen con tu juego: guárdalo
 Quien desarrolla puede crear la misma librería en una PC con el código de este repositorio: mira
 [Armar la app](#armar-la-app).
 
+**Carpeta visible** (en la pantalla de creación): `Documents/MH3U`, o una carpeta que elijas, guarda las descargas del creador
+(`tools`: Python y Zig no se vuelven a bajar después de **Borrar las herramientas**, de reinstalar, o en otro teléfono
+con una copia de la carpeta), copias de los registros (`logs`) y las copias de tu partida (`backups`), en una carpeta
+que abre cualquier administrador de archivos (Android/data no se puede abrir en la mayoría de los teléfonos). Necesita
+acceso a todos los archivos (Android 11 o más nuevo) o el permiso de almacenamiento (Android 10 o más viejo); sin él todo
+queda en la carpeta de la app, como antes. El **Límite de calor** también está en esta pantalla.
+
+**Copias de tu partida:** en el primer arranque después de instalar o actualizar, y una vez por día mientras tu partida
+está en la carpeta propia de la app (desinstalar la borra), la app la copia a `backups` de la carpeta visible (sin
+acceso a ella, a `save_backups` de la app). Se guardan las últimas 5 de cada tipo.
+
 ## Actualizar a una versión nueva
 
 Descarga el APK nuevo desde [Releases](../../releases/latest) y ábrelo: se instala encima de la app que tienes. Tus
@@ -298,6 +345,14 @@ Jugado durante el desarrollo: un teléfono y una PC en un hub y en una misma red
 de 8 a 10 minutos sin que nadie se cortara; dos teléfonos en un hub, con una misión juntos; y una misión entera entre un
 teléfono anfitrión y una PC, con la pantalla única en los dos, de la salida a las recompensas y la vuelta a la Taberna.
 
+- **Invitar desde el chat:** las opciones del chat (su engranaje) tienen **Invitar a esta sala**, y tus amigos entran
+  con un toque (**Entrar a esta sala** sale solo en las líneas de este juego). La ventana del chat cambia de tamaño desde
+  cualquiera de las dos esquinas de abajo, cada una del tamaño de un pulgar
+- **Una pregunta por los mods antes de jugar en línea** (engranaje, **Multijugador**, **Avisar de los mods**, activado
+  por defecto): una vez por sesión, antes de entrar o crear una sala o un hub, nombra los mods y trucos que tienes
+  activos, porque los demás cazadores ven lo que cambian: **Apagar los trucos y seguir**, **Seguir con ellos** o
+  **Cancelar**. Nunca te impide jugar en línea
+
 ## Si algo falla
 
 | Problema | Qué hacer |
@@ -351,6 +406,10 @@ Todo lo que tiene la app (arriba), con lo propio de la PC:
   teléfono juegan juntos en un hub o en una misma red
 - Si el juego se cierra por un error, una ventana dice qué pasó y abre la carpeta del registro; el juego se detiene
   mientras su ventana está minimizada (**F1**, **Sistema**, **Pausar en segundo plano**)
+- **Las opciones de la 1.1 también en PC:** SGSR 1 en el **Filtro de escalado**, la resolución 3D hasta 200 % (bajo tu
+  responsabilidad: más GPU, una PC más caliente), la **Viñeta**, el **Tamaño del contador de FPS**, **Árbol de armas:
+  mostrar lo que sigue**, la pregunta por los mods, **Invitar a esta sala**, y los juegos de imágenes de botones por
+  nombre (varios archivos de una vez). El límite de calor, las copias de la partida y la carpeta visible son de Android
 
 ### Qué necesitas en PC
 

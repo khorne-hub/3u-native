@@ -479,6 +479,7 @@ void Step(const Guest& g, u32 frame, const Settings& settings, const UnitView* u
     // (on, the touch screen's picture never comes over the main one: a menu whose units are all left on the touch
     // screen, as Character Select's while "Use this character?" asks, is not seen at all)
     s.touch_menu_top = on ? 1 : 0;
+    s.touch_menu_drawn = on ? placed : 0;  // (1.1: none, the app's Confirm and Back plates; GameState)
     if (placed > 0 && one_block) {
         s.touch_menu_block[0] = block.scale, s.touch_menu_block[1] = block.tx, s.touch_menu_block[2] = block.ty;
         // (a quest's menus of the touch panels' own, large in the middle: the Item Pouch's grid, the Combo List; they

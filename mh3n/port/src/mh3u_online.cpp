@@ -130,7 +130,8 @@ struct State {
     int trace = 0;
     // (tests, one game alone: mh3u_online_test_state 1 marks the area's small monsters as their master would, 2 as a
     // follower would, offline and with no other hunter there; mh3u_online_test_old 1 as 1.0.2.6 did: every small
-    // monster of the slots, kept until the areas settle, no cut when this hunter's area changes)
+    // monster of the slots, kept until the areas settle, no cut when this hunter's area changes). The tests run in the
+    // Moga Woods' free hunt too (offline, the village's own way out: no quest to take), as a quest's areas there.
     int test_state = 0;
     bool test_old = false;
     Platform* platform = nullptr;
@@ -507,6 +508,24 @@ void SendClaim(int me, int area, bool claim) {
 /// and MHXX's 1.0.2.6 marks outlived a change of area and the game kept that monster past its area's end: crashes).
 void SyncFrame(RCtx* ctx, bool in_quest) {
     const double now = NowS();
+    // (1.1) While small monsters are marked, this hunter's area byte is read every frame, not every 33 ms: its change gives
+    // their marks back in that very frame. MH3U, unlike MH4U and MHGU, lets the old area's small monsters go after the
+    // byte changes, not before (PC, Moga Woods with mh3u_online_test_state 1, mh3u_online_trace = move: eight changes of
+    // area, the byte and the next area's monsters coming into the slots in the same frame, the old area's going 2 to 4
+    // frames later; no word of the hunter's sets bit 16 ahead of it, as MH4U's +0x23c does): the 33 ms step could come
+    // as late as they go.
+    if (!st.marked.empty() && in_quest && st.me >= 0 && st.me <= 3) {
+        const u32 sp = rd32(ctx, SPLAYER);
+        const u32 me_unit = HeapPointer(sp) ? rd32(ctx, sp + SPLAYER_UNITS + 4 * static_cast<u32>(st.me)) : 0;
+        const u32 me_state = HeapPointer(me_unit) ? rd32(ctx, me_unit + HUNTER_STATE) : 0;
+        const int raw = HeapPointer(me_state) ? rd8(ctx, me_state + HUNTER_AREA) : -1;
+        if (raw != st.area) {
+            const int n = UnmarkAll(ctx);
+            if (st.trace != 0) {
+                Log(fmt::format("small monsters: {} given their own marks back (this hunter's area byte changed, this frame)", n));
+            }
+        }
+    }
     if (now - st.sync_last < 0.033 && now >= st.sync_last) return;
     st.sync_last = now;
     const bool online = st.platform != nullptr && st.platform->LocalWirelessRole() != 0;
@@ -538,6 +557,31 @@ void SyncFrame(RCtx* ctx, bool in_quest) {
             a.cand = v, a.since = now;
         } else if (now - a.since >= STABLE_S) {
             a.stable = v;
+        }
+    }
+    if (st.trace == 3) {  // (research, mh3u_online_trace = move: the hunter's words whose only change is bit 16, the
+                          // area byte and the small monsters in sEnemy's slots, by step: which goes first out of an area)
+        static std::vector<u32> prev;
+        static int prev_raw = -2, prev_small = -1;
+        static u32 step = 0;
+        ++step;
+        const u32 unit = rd32(ctx, sp + SPLAYER_UNITS + 4 * static_cast<u32>(me));
+        const int raw = st.slot_areas[static_cast<std::size_t>(me)].raw;
+        if (raw != prev_raw) Log(fmt::format("move trace: s{} area byte {} -> {}", step, prev_raw, raw)), prev_raw = raw;
+        const u32 sen = rd32(ctx, SENEMY);
+        int small = 0;
+        for (u32 k = 0; HeapPointer(sen) && k < ENEMY_SLOT_COUNT; ++k) small += SmallStatus(ctx, rd32(ctx, sen + ENEMY_SLOTS + 4 * k)) != 0;
+        if (small != prev_small) Log(fmt::format("move trace: s{} small monsters in the slots {} -> {}", step, prev_small, small)), prev_small = small;
+        if (HeapPointer(unit)) {
+            if (prev.size() != 0xC00) prev.assign(0xC00, 0);
+            for (u32 k = 0; k < 0xC00; ++k) {
+                const u32 v = rd32(ctx, unit + 4 * k);
+                if ((v ^ prev[k]) == 0x10000) {
+                    Log(fmt::format("move trace: s{} hunter +0x{:x} bit 16 {} ({:08x}, area byte {})", step, 4 * k, (v >> 16) & 1,
+                                    v, raw));
+                }
+                prev[k] = v;
+            }
         }
     }
     const int area = st.slot_areas[static_cast<std::size_t>(me)].stable;
@@ -683,7 +727,7 @@ bool SetOption(const std::string& key, const std::string& value) {
         st.test_old = IsOn(value);
         return true;
     } else if (key == "mh3u_online_trace") {
-        st.trace = value == "dump" ? 2 : IsOn(value) ? 1 : 0;
+        st.trace = value == "dump" ? 2 : value == "move" ? 3 : IsOn(value) ? 1 : 0;
     } else {
         return false;
     }
@@ -846,7 +890,7 @@ void Frame(RCtx* ctx) {
     } else if (place != PORT && place != OTHER && st.view_moga) {
         st.view_moga = false;  // (out of the port: its own quests the next time)
     }
-    SyncFrame(ctx, place == QUEST);
+    SyncFrame(ctx, place == QUEST || (place == FREE_HUNT && (st.test_state == 1 || st.test_state == 2)));
     if (st.trace != 0) Trace(ctx, place, quest);
 }
 

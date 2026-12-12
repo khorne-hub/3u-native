@@ -173,6 +173,11 @@ struct GameState {
     // opened from its touch panels or the app's quick items): the controls under the block are not drawn meanwhile
     float touch_menu_block[3] = {1.0f, 0.0f, 0.0f};
     int touch_menu_taps = 0;
+    // (MH3U, 1.1) with touch_menu_top, how many of the menu's units the single screen has the game draw on the top screen
+    // this frame: 0 when all of them stay on the hidden touch screen (the START menu's OK and Back with its list on the
+    // main screen, a list of the main screen's with its OK and Back, place 3: mh3u_onescreen.cpp), so nothing of the
+    // touch screen's, its Confirm and Back neither, shows (the app's Confirm and Back plates come then, touch.cpp)
+    int touch_menu_drawn = 0;
     int underwater = -1;        // (MH3U) in a quest: 1 the hunter swims (the 3D camera), 0 on land, -1 not known
     // (MH3U) the touch panel's map in a quest or a town (the map button shows it on the main screen): its part of the
     // touch screen (fractions), map_shown 1 while the panel has it, 0 not, -1 not known

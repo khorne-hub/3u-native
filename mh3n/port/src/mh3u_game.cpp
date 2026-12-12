@@ -441,6 +441,27 @@ Hooks::GameState Step(const Guest& g, u32 frame, const Settings& settings) {
                                              : fmt::format("place {}", place_now),
                             which ? fmt::format(", {}", which) : std::string()));
         }
+        // (1.1, Discord 1574325474732015727: the house box's "Select the item you want to store." once came at the main
+        // screen's right with OK and Back, "sometimes", and not on the PC: every step of Store and Remove at 20:9 stayed
+        // below the main screen's lists, place 3) the house box's menu anywhere else said in the log with the touch
+        // screen's menu units, without trace_state, so a player's shared log tells which unit took it there (40 lines a
+        // session at most; Change Appearance and the equipment's menus are such places of their own)
+        static int house_logged = -1, house_lines = 0;
+        bool house_box = false;
+        for (const std::size_t i : menu_units) {
+            if (std::string_view(units[i].name) == "uIDLobbyMyhRoot") house_box = true;
+        }
+        const int house_now = house_box && s.touch_menu == 1 ? place : -1;
+        if (house_now != house_logged && house_lines < 40) {
+            house_logged = house_now;
+            if (house_now >= 0 && house_now != 3) {
+                ++house_lines;
+                std::string names;
+                for (const std::size_t i : menu_units) names += fmt::format(" {}", units[i].name);
+                Log(fmt::format("touch menu: frame {} the house box's menu at place {}, not below the main screen's lists:{}",
+                                frame, house_now, names));
+            }
+        }
         // the town panel's page (the app's town actions, app_native/town.cpp, as MH4U's cLbMain page numbers): 2 the
         // map, 18 Hunters for Hire, + 100 with the hunter search's row (Guild Cards, Items, Gestures) on top; 0 a menu's
         if (s.place == Hooks::GameState::PLACE_TOWN && touch_views != 0) s.town_panel = menu ? 0 : TownPanel(g);

@@ -921,6 +921,43 @@ void Mh3uSpritePartDraw(RCtx* ctx, RFunc original, u32 unit, const Mh3uSpritePar
     WriteF32(ctx, unit + MH3U_SPRITE_X_MOVED + 4, y);
 }
 
+// (1.1, Discord 1575699175960744077: the Equipment window at 20:9 with its sharpness bar, slots and affinity out of place)
+// In a quest every sprite is the HUD's (the bars', HudSprite) and goes with it to the picture's edge (hud_edges) at the
+// HUD's size: so did the sprites of a game's menu opened there, the START menu's Info > Equipment panel (its weapon's
+// icon and name bar, the sharpness bar, the slots' marks, the lines between the rows went to the left edge, over the
+// panel's labels: PC, Moga Woods, 1600 x 720, an Iron Sword). The HUD's sprites are drawn from the quest's start, and
+// still are while a menu is up; a menu's are drawn only once it is up. A sprite first drawn after a menu of the game's
+// opened (the state's menu, from 10 frames before, as the state follows the frame's units) is the menu's: drawn as out
+// of a quest, its 400 centred. Each unit's run of draws is noted (a unit not drawn for 30 frames starts a new one: its
+// address may come back as another's).
+struct Mh3uSpriteRun {
+    u32 unit;
+    u64 first, last;
+};
+std::vector<Mh3uSpriteRun> mh3u_sprite_runs;
+u64 mh3u_menu_since = 0;            // (the frame a menu of the game's came up in this quest; 0: none up)
+u64 mh3u_menu_checked = ~0ull;      // (the frame the state's menu was read)
+constexpr u64 MH3U_MENU_EARLY = 10, MH3U_RUN_GAP = 30;
+bool Mh3uMenuSprite(u32 unit) {
+    if (mh3u_menu_checked != frames) {
+        mh3u_menu_checked = frames;
+        const bool menu = Mh3u::State().menu == 1;
+        if (!menu) mh3u_menu_since = 0;
+        else if (mh3u_menu_since == 0) mh3u_menu_since = frames;
+        mh3u_sprite_runs.erase(std::remove_if(mh3u_sprite_runs.begin(), mh3u_sprite_runs.end(),
+                                              [](const Mh3uSpriteRun& r) { return r.last + MH3U_RUN_GAP < frames; }),
+                               mh3u_sprite_runs.end());
+    }
+    auto it = std::find_if(mh3u_sprite_runs.begin(), mh3u_sprite_runs.end(), [unit](const Mh3uSpriteRun& r) { return r.unit == unit; });
+    if (it == mh3u_sprite_runs.end()) {
+        if (mh3u_sprite_runs.size() >= 256) mh3u_sprite_runs.erase(mh3u_sprite_runs.begin());
+        mh3u_sprite_runs.push_back({unit, frames, frames});
+        it = mh3u_sprite_runs.end() - 1;
+    }
+    it->last = frames;
+    return mh3u_menu_since != 0 && it->first + MH3U_MENU_EARLY >= mh3u_menu_since;
+}
+
 void Mh3uSpriteDraw(RCtx* ctx, RFunc original) {
     const u32 unit = ctx->r[0];
     const u32 cdraw = ctx->r[1];
@@ -939,12 +976,14 @@ void Mh3uSpriteDraw(RCtx* ctx, RFunc original) {
             LogInfo("picture: sprite {:08x} drawn in the viewport {},{} - {},{}", unit, x0, y0, x1, y1);
         }
     }
+    // (1.1) a quest's HUD sprite, or a sprite of a menu of the game's opened there (Mh3uMenuSprite): drawn as out of a quest
+    const bool quest = Mh3u::HudInQuest() && !(top && Mh3uMenuSprite(unit));
     // (mh3u-ui) the HUD's part of a sprite on the top screen
-    const Mh3uSpritePart part = top ? Mh3uSpritePartOf(ctx, unit) : Mh3uSpritePart{};
+    const Mh3uSpritePart part = top && quest ? Mh3uSpritePartOf(ctx, unit) : Mh3uSpritePart{};
     if (part.on && part.hidden) return;
     if (!Mh3uSpriteScale(ctx, wide ? static_cast<float>(rows) : 0.0f) || !wide) {
         if (part.on) Mh3uSpritePartDraw(ctx, original, unit, part, 0.0f);
-        else if (top && !Mh3u::HudInQuest() && !mh3u_sprite_scale_unknown) Mh3uSpriteElementsDraw(ctx, original, unit, 0.0f, true);
+        else if (top && !quest && !mh3u_sprite_scale_unknown) Mh3uSpriteElementsDraw(ctx, original, unit, 0.0f, true);
         else if (top) Mh3uSpriteUnscaled(ctx, original, unit);
         else original(ctx);
         return;
@@ -954,9 +993,8 @@ void Mh3uSpriteDraw(RCtx* ctx, RFunc original) {
     // (hud_edges: the hunting HUD's sprites at their side's edge. Only in a quest, where the HUD is: a town's menus draw
     // sprites of their own, the Smithy's and the Armory's weapon panels (the weapon's icon and name bar, the sharpness
     // bar, the slots' marks, the lines between the rows), which went to the picture's left edge with the HUD's left side,
-    // out of their panel and over its labels: the Moto, mh3u-menus2)
+    // out of their panel and over its labels: the Moto, mh3u-menus2; 1.1: nor a menu's opened in a quest, Mh3uMenuSprite)
     Mh3uHudSide side = Mh3uHudSide::Middle;
-    const bool quest = Mh3u::HudInQuest();
     if (options.hud_edges && quest) side = x < TOP_ROWS / 2.0f ? Mh3uHudSide::Left : Mh3uHudSide::Right;
     float shift = static_cast<float>(rows - TOP_ROWS) * 0.5f;
     if (side != Mh3uHudSide::Middle) {
