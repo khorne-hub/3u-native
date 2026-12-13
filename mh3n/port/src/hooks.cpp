@@ -24,6 +24,7 @@
 #include <fstream>
 #include <initializer_list>
 #include <iterator>
+#include <functional>
 #include <mutex>
 #include <sstream>
 #include <string_view>
@@ -847,6 +848,8 @@ void WideTransfer(RCtx* ctx);
 void UpdateQuestOverlay(RCtx* ctx);
 void UpdateGameState(RCtx* ctx);
 void ItemBarStep(RCtx* ctx);
+void ItemWheelStep(RCtx* ctx);  // (1.2: the item wheel, below)
+void Mh3uItemWheelStep(RCtx* ctx);  // (1.2: MH3U's)
 void TraceFilters();
 void EffectsApply(RCtx* ctx);
 bool GameFunctionsKnown();  // (EffectsApply's check: the game's vtables hold the functions the port's addresses name)
@@ -918,6 +921,7 @@ void Frame(RCtx* ctx, RFunc original) {
     UpdateQuestOverlay(ctx);
     UpdateGameState(ctx);
     ItemBarStep(ctx);
+    ItemWheelStep(ctx);  // (1.2: the app's item wheel: the pouch read, a pick put on the bar)
     HuntAids::Frame(ctx);  // (monsters on the map, damage numbers: hunt_aids.cpp)
 #ifndef __ANDROID__
     Presence::Frame(ctx);  // (where the player is, for the PC app's Discord Rich Presence: presence.cpp)
@@ -2649,6 +2653,191 @@ void ItemBarStep(RCtx* ctx) {
     }
 }
 
+// ── (1.2) The item wheel (WatchWheel, WheelPouchNow, PickWheelSlot): each game's frame point gives WheelFrame what its
+// hunter's pouch and bar are (WheelSide); WheelFrame reads the pouch while the app's wheel is open and takes a pick, past
+// the game's own checks, as the bar's own turn writes one. A pick the hunter can't take now waits a moment (a swing, a
+// roll), as a step of the bar's does, then is dropped.
+struct WheelSide {
+    int slots = 0, empty = -1, item_pages = 3, selected = -1;
+    int start = -2;  // where the bar's walk starts (-2: its empty place; MH3U's bar has none: its last slot)
+    std::function<void(int slot, u16* id, s16* count)> read;
+    std::function<int(int slot)> next;                     // the game's next slot the bar stops on, to the right
+    std::function<bool(u16 id, u8* icon, u8* colour)> look;  // (where the items' table is in memory)
+    std::function<bool()> may;                             // the hunter may pick an item now
+    std::function<int()> language;                         // the game's language now
+    std::function<u32(u8 colour)> tint;                    // a colour's RGBA, where the game has a table of them
+    std::function<void(int slot, bool right)> write;       // that slot on the bar, the turn that way
+};
+std::mutex wheel_mutex;
+Hooks::WheelPouch wheel_pouch;           // (wheel_mutex)
+std::atomic<s64> wheel_watch_at{0};      // WatchWheel
+std::atomic<s64> wheel_bar_at{0};        // the hunter's bar seen
+std::atomic<int> wheel_pick{-1};         // PickWheelSlot: a slot asked for, -1 none
+std::atomic<s64> wheel_pick_at{0};
+std::atomic<u32> wheel_picks{0};
+constexpr s64 WHEEL_WATCH = 1'500'000'000, WHEEL_BAR = 250'000'000, WHEEL_PICK_KEEP = 600'000'000;
+int wheel_log = -1;                      // MH4U_WHEEL_LOG=1 (or trace_state): the pouch as it changes, the picks
+
+void WheelFrame(const WheelSide& g) {
+    const s64 now = SteadyNs();
+    wheel_bar_at = now;
+    if (wheel_log < 0) wheel_log = std::getenv("MH4U_WHEEL_LOG") ? std::atoi(std::getenv("MH4U_WHEEL_LOG")) : 0;
+    const int pick = wheel_pick.load();
+    const s64 watch = wheel_watch_at.load();
+    if (pick < 0 && (watch == 0 || now - watch > WHEEL_WATCH)) return;
+    Hooks::WheelPouch p;
+    p.slots = std::min(g.slots, Hooks::WheelPouch::SLOTS), p.empty = g.empty, p.item_pages = g.item_pages;
+    p.selected = g.selected;
+    p.language = g.language ? g.language() : -1;
+    for (int i = 0; i < p.slots; ++i) {
+        g.read(i, &p.id[i], &p.count[i]);
+        p.icon[i] = p.colour[i] = 0xff;
+        if (g.look && p.id[i] != 0) g.look(p.id[i], &p.icon[i], &p.colour[i]);
+        if (g.tint && p.colour[i] != 0xff) p.tint[i] = g.tint(p.colour[i]);
+    }
+    int at = g.start != -2 ? g.start : g.empty;
+    for (int k = 0; k < p.slots && g.next; ++k) {
+        at = g.next(at);
+        if ((g.empty >= 0 && at == g.empty) || at < 0 || at >= p.slots || p.usable[at]) break;
+        p.usable[at] = 1, p.order[p.n_order++] = at;
+    }
+    bool changed;
+    {
+        std::lock_guard lock(wheel_mutex);
+        p.serial = wheel_pouch.serial + 1;
+        changed = std::memcmp(p.id, wheel_pouch.id, sizeof p.id) != 0 || std::memcmp(p.count, wheel_pouch.count, sizeof p.count) != 0 ||
+                  std::memcmp(p.usable, wheel_pouch.usable, sizeof p.usable) != 0 || p.selected != wheel_pouch.selected;
+        wheel_pouch = p;
+    }
+    if ((wheel_log > 0 || options.trace_state) && changed) {
+        std::string line = fmt::format("item wheel: frame {} pouch, on the bar {}:", frames, p.selected);
+        for (int i = 0; i < p.slots; ++i)
+            if (p.id[i] != 0) line += fmt::format(" {}={} x{}{}", i, p.id[i], p.count[i], p.usable[i] ? "" : "(no)");
+        LogInfo("{}", line);
+    }
+    if (pick < 0) return;
+    const bool may = g.may && g.may();
+    if (!may && now - wheel_pick_at.load() <= WHEEL_PICK_KEEP) return;  // (a moment more)
+    int expected = pick;
+    wheel_pick.compare_exchange_strong(expected, -1);
+    if (!may || pick >= p.slots || !p.usable[pick]) {
+        if (wheel_log > 0 || options.trace_state)
+            LogInfo("item wheel: slot {} not picked ({})", pick, !may ? "the hunter can't pick an item now" : "not on the bar");
+        return;
+    }
+    int from = -1, to = -1;
+    for (int k = 0; k < p.n_order; ++k) {
+        if (p.order[k] == p.selected) from = k;
+        if (p.order[k] == pick) to = k;
+    }
+    if (pick != p.selected && g.write) {  // (the bar's turn the shorter way round)
+        const int n = p.n_order + 1;
+        g.write(pick, from < 0 || ((to - from) % n + n) % n <= n / 2);
+    }
+    ++wheel_picks;
+    if (wheel_log > 0 || options.trace_state) LogInfo("item wheel: slot {} (item {}) on the bar, was {}", pick, p.id[pick], p.selected);
+}
+
+// MH4U: the hunter's pouch from its pouch object ([hunter+0xe30]: from +0x236 4 bytes a slot, u16 the item and s16 how
+// many; 46 slots, 44 the bar's empty place: 0x00b31fa4's own reads), its icon and colour from the items' table in the
+// game's data (20 bytes an item: +4 the icon's cell, +5 its colour; the Potion's 22, green), the turn as ItemBarStep's
+constexpr u32 HUNTER_POUCH = 0xe30, POUCH_SLOT0 = 0x236;
+extern GameAddr ITEM_TABLE;  // (the items' table, 0x00f029e4: below, with the rewards')
+void ItemWheelStep(RCtx* ctx) {
+    int weapon = -1;
+    const u32 hunter = LocalHunter(ctx, &weapon);
+    const u32 items = hunter ? rd32(ctx, hunter + HUNTER_ITEMS) : 0;
+    const u32 pouch = hunter ? rd32(ctx, hunter + HUNTER_POUCH) : 0;
+    const bool bar = item_bar_drawn_at != 0 && frames - item_bar_drawn_at <= ITEM_BAR_FRAMES;
+    if (!HeapPointer(items) || !HeapPointer(pouch) || !bar || GameMenuOpen(ctx) || !FN_ITEM_NEXT.Known()) return;
+    WheelSide g;
+    g.slots = 46, g.empty = 44, g.selected = rd16(ctx, items + ITEMS_SLOT);
+    g.read = [&](int i, u16* id, s16* n) {
+        *id = rd16(ctx, pouch + POUCH_SLOT0 + 4 * static_cast<u32>(i));
+        *n = static_cast<s16>(rd16(ctx, pouch + POUCH_SLOT0 + 2 + 4 * static_cast<u32>(i)));
+    };
+    g.next = [&](int i) { return static_cast<int>(CallGame(ctx, FN_ITEM_NEXT, {hunter, static_cast<u32>(i), 0}) & 0xffff); };
+    if (ITEM_TABLE.Known())
+        g.look = [&](u16 id, u8* icon, u8* colour) {
+            if (id >= 0x800) return false;
+            *icon = rd8(ctx, ITEM_TABLE + id * 20u + 4), *colour = rd8(ctx, ITEM_TABLE + id * 20u + 5);
+            return true;
+        };
+    g.may = [&]() { return ItemSelectAllowed(ctx, hunter); };
+    g.language = [&]() { return HuntAids::LanguageNow(ctx); };
+    g.write = [&](int i, bool right) {
+        wr16(ctx, items + ITEMS_SLOT, static_cast<u16>(i));
+        wr8(ctx, items + ITEMS_TURN, static_cast<u8>(rd8(ctx, items + ITEMS_TURN) | (right ? 2 : 4)));
+        if (const u32 sound = rd32(ctx, SOUND_MANAGER); sound != 0) CallGame(ctx, FN_PLAY_SOUND, {sound, SOUND_ITEM_TURN});
+    };
+    WheelFrame(g);
+}
+
+// MH3U: the hunter's state block ([hunter + 0xd5c]) holds the pouch, 27 slots from +0x4d0 (u16 the item, s16 how many:
+// the 24 items and three of the game's own), the selected slot (u16 +0x560: the HUD's item, 0x0033d1f4) and the bar's
+// turn (u8 +0x567, bit 1 to the right, bit 2 to the left). Its bar handler (0x008b2250, the hunter) turns it for the
+// pad's commands 0xf and 0xe with 0x008ce098(hunter, slot, 0 right / 1 left), which takes the next slot holding an item
+// the bar shows (27 round, no empty place); it runs only for this console's hunter (0x00a39894), while sGame's
+// 0x0058e1e0(sGame, 1) is 0 and the hunter's mode (+0x3e) isn't 8 or 9, nor 6 with the action (+0x40) 0x1b or 0x23.
+// An item's record: 0x0057ab4c(item) = [0x00cb9954] + 20 x item (+4 its icon's cell, +5 its colour: the RGBA of the
+// game's table at 0x00cb9964, by that number).
+constexpr u32 M3_SGAME = 0x00c3b978, M3_SPLAYER = 0x00c40738, M3_SGAME_PLAYER = 0x2b, M3_SPLAYER_UNITS = 0x20;
+constexpr u32 M3_HUNTER_STATE = 0xd5c, M3_POUCH = 0x4d0, M3_SLOT = 0x560, M3_TURN = 0x567, M3_MODE = 0x3e, M3_ACTION = 0x40;
+constexpr u32 M3_FN_NEXT = 0x008ce098, M3_FN_LOCAL = 0x00a39894, M3_FN_GAME_BUSY = 0x0058e1e0;
+constexpr u32 M3_ITEMS = 0x00cb9954, M3_COLOURS = 0x00cb9964;
+bool M3Heap(u32 p) {  // (MH3U's objects: the heap and the linear heap, where its hunter's unit lives - mh3u_game.h's)
+    return (p & 3) == 0 && ((p >= 0x08000000u && p < 0x10000000u) || (p >= 0x14000000u && p < 0x1c000000u) ||
+                            (p >= 0x30000000u && p < 0x38000000u));
+}
+void Mh3uItemWheelStep(RCtx* ctx) {
+    const GameState gs = CurrentGameState();
+    if (gs.place != GameState::PLACE_QUEST || gs.menu != 0) return;
+    const u32 game = rd32(ctx, M3_SGAME), players = rd32(ctx, M3_SPLAYER);
+    if (!M3Heap(game) || !M3Heap(players)) return;
+    const s8 n = static_cast<s8>(rd8(ctx, game + M3_SGAME_PLAYER));
+    if (n < 0 || n >= 8) return;
+    const u32 hunter = rd32(ctx, players + M3_SPLAYER_UNITS + 4u * static_cast<u32>(n));
+    const u32 state = M3Heap(hunter) ? rd32(ctx, hunter + M3_HUNTER_STATE) : 0;
+    if (!M3Heap(state)) return;
+    WheelSide g;
+    g.slots = 27, g.empty = -1, g.start = 26, g.selected = static_cast<int>(rd16(ctx, state + M3_SLOT));
+    g.read = [&](int i, u16* id, s16* c) {
+        *id = rd16(ctx, state + M3_POUCH + 4 * static_cast<u32>(i));
+        *c = static_cast<s16>(rd16(ctx, state + M3_POUCH + 2 + 4 * static_cast<u32>(i)));
+    };
+    g.next = [&](int i) { return static_cast<int>(CallGame(ctx, M3_FN_NEXT, {hunter, static_cast<u32>(i), 0}) & 0xffff); };
+    g.look = [&](u16 id, u8* icon, u8* colour) {
+        const u32 items = rd32(ctx, M3_ITEMS);
+        if (id >= 0x5fd || !items || (items & 3) || !(M3Heap(items) || (items >= 0x00100000u && items < 0x01000000u)))
+            return false;  // (the table: in the code's image's data, or on a heap)
+        *icon = rd8(ctx, items + id * 20u + 4), *colour = rd8(ctx, items + id * 20u + 5);
+        return true;
+    };
+    g.may = [&]() {
+        if (CallGame(ctx, M3_FN_LOCAL, {hunter}) == 0 || CallGame(ctx, M3_FN_GAME_BUSY, {game, 1}) != 0) return false;
+        const u8 mode = rd8(ctx, state + M3_MODE);
+        const u16 action = rd16(ctx, state + M3_ACTION);
+        return mode != 8 && mode != 9 && !(mode == 6 && (action == 0x1b || action == 0x23));
+    };
+    g.language = [&]() { return HuntAids::LanguageNow(ctx); };
+    g.tint = [&](u8 c) {  // (its bytes R, G, B, A as ImGui keeps a colour; none read: by the number)
+        const u32 v = c < 32 ? rd32(ctx, M3_COLOURS + 4u * c) : 0;
+        return v ? (v | 0xff000000u) : 0u;
+    };
+    g.write = [&](int i, bool right) {
+        wr16(ctx, state + M3_SLOT, static_cast<u16>(i));
+        wr8(ctx, state + M3_TURN, static_cast<u8>(rd8(ctx, state + M3_TURN) | (right ? 2 : 4)));
+    };
+    WheelFrame(g);
+    static bool said = false;  // (the game's colours, once: their numbers' RGBA, for the panel's)
+    if (!said && (wheel_log > 0 || options.trace_state)) {
+        said = true;
+        std::string line = "item wheel: MH3U's icon colours";
+        for (u32 k = 0; k < 20; ++k) line += fmt::format(" {:08x}", rd32(ctx, M3_COLOURS + 4 * k));
+        LogInfo("{}; the items' table at {:08x}", line, rd32(ctx, M3_ITEMS));
+    }
+}
+
 // ── Comforts after jM5557's MH4U QOL mods (github.com/jM5557/MH4U-QOL-Cheats; their "USA v1.1" is this v1.3.0's code) ──
 //
 // Their code patches change the game's code, which this port runs translated ahead of time: a patch like theirs needs a
@@ -4002,6 +4191,7 @@ void Mh3uFrameTiming(RCtx* ctx, RFunc original) {
     }
     P().NetSyncFrame();
     Mh3uQol::Frame(ctx);  // (MH3U's gameplay features: mh3u_qol.cpp)
+    Mh3uItemWheelStep(ctx);  // (1.2: the app's item wheel, below ItemWheelStep)
     Mh3uOnline::Frame(ctx);  // (the port's host's monster health, the table scaled for a quest: mh3u_online.cpp)
     Mh3uGfxFrame(ctx);  // (mh3u_gfx.inc)
     game_cap = MH3U_CONSOLE_FPS;
@@ -4416,6 +4606,32 @@ void TapTargetCamera() {
 
 void HoldItemBarOpen(bool open) {
     item_open_asked = open;
+}
+
+void WatchWheel() {
+    wheel_watch_at = SteadyNs();
+}
+
+bool WheelPouchNow(WheelPouch* out) {
+    {
+        std::lock_guard lock(wheel_mutex);
+        *out = wheel_pouch;
+    }
+    return out->serial != 0 && WheelReady();
+}
+
+bool WheelReady() {
+    const s64 at = wheel_bar_at.load();
+    return at != 0 && SteadyNs() - at < WHEEL_BAR;
+}
+
+void PickWheelSlot(int slot) {
+    wheel_pick_at = SteadyNs();
+    wheel_pick = slot;
+}
+
+std::uint32_t WheelPicks() {
+    return wheel_picks.load();
 }
 
 void ScrollItemBar(int steps) {

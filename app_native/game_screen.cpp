@@ -48,6 +48,8 @@ bool game_screen_shown() {
     return g_on && (g_want || g_shown > 0.f || g_taps);
 }
 
+bool game_screen_talk() { return g_on && g_place == 4 && (g_want || g_shown > 0.f); }
+
 bool game_screen_taps(const SDL_FRect& top, SDL_FRect* rect) {
     g_taps = false;
     if (!g_on || top.w <= 0 || top.h <= 0) return false;

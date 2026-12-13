@@ -18,6 +18,9 @@ bool touch_event(const SDL_Event& e, const UiScreens& screens);
 void touch_frame(int width, int height, const UiScreens& screens, bool controller, UiInput& out);
 // Every finger gone (the app went to the background: their ups will not come).
 void touch_reset();
+// (1.2) Buttons on the screen's Item wheel and Use the item picked on the wheel (item_wheel_ui.h)
+bool touch_item_wheel_on();
+bool touch_item_wheel_use();
 // The touch controls' vibration for a pressed control (town.cpp's plates too)
 void touch_haptic_tap();
 // What android_main.cpp knows of the game (ui_set_game_state). (The game's frame counter, for how long a quick tap is
@@ -26,6 +29,9 @@ void touch_set_game_state(const UiGameState& state);
 // MH3U's single screen: the touch screen is shown large over the main one this frame (game_screen.h): the controls it
 // covers are left out, not moved aside
 void touch_set_bottom_menu(bool on);
+// (v12) Whether that is single-screen mode's own touch screen over the main one (game_screen_view), not a finger's
+// place for a menu the game draws on the main screen (game_screen_taps): the Confirm and Back plates stay then
+void touch_set_bottom_game(bool on);
 // A controller's button for the touch controls (the right stick click: the lock-on); true when it took it.
 bool touch_pad_button(const SDL_Event& e);
 // A key's or the mouse's for the touch controls (controls.cpp, [Keybinds]): the right stick's click as the lock-on, and a
@@ -106,3 +112,11 @@ bool touch_profile_export_app(int n);
 void touch_profile_import_wait(int n);
 void touch_profile_import_poll();
 bool touch_profile_said(std::string *out);
+// (1.2) Control profiles of the other ports (MHGU, MHXX, MH4U, MH3U) on this device (profile_port.h: the copies each one
+// keeps in Documents/<PORT>/profiles, the .zip files their Export made, khorne-ports' of 1.1): looked for again, how many;
+// one's line ("MHGU · Profile 2 · Bow") and folder; one imported into slot n, converted, its pictures too (IMPORT_*). A
+// .zip of another port's chosen with Import is converted as well. What had no equivalent here, touch_profile_said
+int touch_profile_find();
+std::string touch_profile_found_title(int i);
+std::string touch_profile_found_where(int i);
+int touch_profile_import_found(int n, int i);

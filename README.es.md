@@ -63,6 +63,9 @@ Habla con otros jugadores y pide ayuda en el [Discord](https://discord.gg/sk5xEj
   más y pausa con la batería a 52 °C en vez de 47 °C. En un teléfono sin ventilador puede calentarse demasiado y gastar
   la batería más rápido: bajo tu responsabilidad
 - **Tamaño del contador de FPS:** Chico, Mediano (por defecto) o Grande
+- **Límite de calor: Sin límite** (1.2; engranaje, **Gráficos y audio**, y en la pantalla de creación), además de
+  **Normal** y **Alto (ventilador)**, con su aviso en rojo: el equipo puede calentarse mucho y gastar mucha más batería.
+  Bajo tu riesgo
 
 ### Controles táctiles
 
@@ -110,6 +113,17 @@ Habla con otros jugadores y pide ayuda en el [Discord](https://discord.gg/sk5xEj
 - **Confirmar y Volver en menús** (engranaje, **Controles**, **Botones en la pantalla**, activado por defecto): con un
   menú del juego abierto y la pantalla táctil oculta, dos placas, **Volver (B)** y **Confirmar (A)**, donde la pantalla
   no tiene esos botones; también en el modo de pantalla única (START, las listas), junto a la línea de ayuda
+- **Rueda de objetos** (1.2; engranaje, **Controles**, **Botones en la pantalla**, **Rueda de objetos**, apagada por
+  defecto): la bolsa como un anillo de 8 lugares, cada objeto siempre en la misma dirección, con los íconos, nombres y
+  cantidades del juego. Se abre con su botón (mantener y deslizar hasta un objeto, o tocar y tocar un objeto), con una
+  pulsación larga en la barra de objetos, con una tecla en PC (G, con el ratón) o con un botón del mando que elijas
+  (con la palanca derecha). **Usar el objeto elegido en la rueda** (apagado por defecto) lo usa en el acto
+- **Perfiles de controles de otro port** (1.2; la página de un perfil, **Importar de otro juego**): un perfil del port
+  de MHGU, MHXX, MH4U o MH3U que esté en este equipo (`Documents/<juego>/profiles`, la carpeta de khorne-ports, o un
+  .zip que hizo su **Exportar**) pasa a este, y se listan los controles que este juego no tiene. Cada port deja una
+  copia de sus perfiles en `Documents/<juego>/profiles` para los otros
+- **La carrera trabada sigue** (1.2) después de abrir y cerrar un menú: la carrera trabada de la palanca y el botón de
+  correr solo la retoman al cerrarse el menú; con el menú abierto, la palanca mueve su cursor
 
 ### Mandos y teclado
 
@@ -156,6 +170,13 @@ Habla con otros jugadores y pide ayuda en el [Discord](https://discord.gg/sk5xEj
   están abiertas (jugando solo) y mientras la app no está a la vista, un acceso directo en el inicio, y un aviso cuando sale
   una versión nueva
 - **El código del juego se crea en el teléfono**, sin PC
+- **khorne-ports** (1.2; engranaje, **Sistema**, **Tu partida**, **Carpeta de partidas**, **Usar khorne-ports
+  (sincronizar)**; Android y PC): una carpeta para las partidas de todos los ports, `khorne-ports/MH3U`, para que una
+  app de sincronización la lleve entre tus PC y teléfonos. Antes se copia y se comprueba tu partida, con un respaldo;
+  si la carpeta ya tiene otra partida, se muestran las dos y eliges; si otro port ya la usa, el inicio lo ofrece.
+  **Sincronizar entre dispositivos** lo explica paso a paso
+- **La actualización desde la app** (1.2, solo la app oficial y la versión de PC oficial): mira
+  [Actualizar a una versión nueva](#actualizar-a-una-versión-nueva)
 
 Lo que tiene el MH4U y el MH3U no, no se muestra: el glaive insecto y el hacha cargada, las recompensas del Felyne, el
 botón de patada del port, la espera de la caja de suministros y un antialiasing propio del juego.
@@ -249,6 +270,14 @@ está en la carpeta propia de la app (desinstalar la borra), la app la copia a `
 acceso a ella, a `save_backups` de la app). Se guardan las últimas 5 de cada tipo.
 
 ## Actualizar a una versión nueva
+
+Desde la 1.2 la app oficial se actualiza sola: cuando sale una versión nueva, la muestra al arrancar con su tamaño y **Ver
+cambios**, y **Actualizar** la descarga de Releases de esta página, la comprueba y la instala (engranaje, **Sistema**,
+**Buscar ahora** mira en el momento). Android te pide confirmar la instalación, y la primera vez que permitas a la app
+instalar apps ("Permitir de esta fuente", o "Confiar en esta fuente" en algunos teléfonos). Si Play Protect pregunta por
+la app, toca **Más detalles** y después **Instalar sin analizar** (o **Instalar de todos modos**, según el teléfono), o
+**Analizar app** si lo prefieres; si frenó la instalación, **Reintentar** en la pantalla de la app vuelve a preguntar sin
+descargar nada. Antes de instalar se guarda una copia de tu partida en la carpeta de copias. A mano:
 
 Descarga el APK nuevo desde [Releases](../../releases/latest) y ábrelo: se instala encima de la app que tienes. Tus
 partidas, ajustes, diseño y carpeta del juego quedan. Si después la app dice que la librería es de otra versión, créala
@@ -352,6 +381,10 @@ teléfono anfitrión y una PC, con la pantalla única en los dos, de la salida a
   por defecto): una vez por sesión, antes de entrar o crear una sala o un hub, nombra los mods y trucos que tienes
   activos, porque los demás cazadores ven lo que cambian: **Apagar los trucos y seguir**, **Seguir con ellos** o
   **Cancelar**. Nunca te impide jugar en línea
+- **Salas públicas y hubs** (1.2): todas las salas y hubs de este juego, no solo 40, con **Buscar** (parte del nombre
+  de una sala o de su anfitrión), **Mostrar** (con lugar libre, sin contraseña) y páginas de 10 (**<** y **>**, o
+  izquierda y derecha en un mando). Las salas públicas vienen de un lobby de la comunidad, `http://88.198.47.46:5000`,
+  que mantienen jugadores (no este proyecto): solo aparecen las de MH3U
 
 ## Si algo falla
 
@@ -410,6 +443,10 @@ Todo lo que tiene la app (arriba), con lo propio de la PC:
   responsabilidad: más GPU, una PC más caliente), la **Viñeta**, el **Tamaño del contador de FPS**, **Árbol de armas:
   mostrar lo que sigue**, la pregunta por los mods, **Invitar a esta sala**, y los juegos de imágenes de botones por
   nombre (varios archivos de una vez). El límite de calor, las copias de la partida y la carpeta visible son de Android
+- **La 1.2 también en PC:** la **Rueda de objetos** (G y el ratón), **Importar de otro juego** para los perfiles de
+  controles, **Usar khorne-ports (sincronizar)** en **Carpeta de partidas** (Mi unidad de Google Drive para PC,
+  OneDrive, Dropbox o una carpeta que elijas), la búsqueda y las páginas de las salas públicas y los hubs, y la
+  actualización desde el juego (**F1**, **Sistema**, **Buscar ahora**): mira [la actualización en PC](#actualizar-o-desinstalar-la-versión-de-pc)
 
 ### Qué necesitas en PC
 
@@ -511,6 +548,11 @@ así una versión nueva descomprimida en otro lado la encuentra. **F1**, **Siste
 | Tu juego, el código del juego, mods y packs HD | Tu carpeta del juego: `mh3u_code_native.dll` y `.id`, `mods`, `textures` |
 
 ### Actualizar o desinstalar la versión de PC
+
+Desde la 1.2 la versión de PC también se actualiza sola: la tarjeta de la versión nueva al arrancar, o **F1**, **Sistema**,
+**Buscar ahora**. **Actualizar** descarga su zip de Releases de esta página y comprueba su SHA-256; después el juego se
+cierra, `MH3U-updater.exe` pone los archivos nuevos (nunca tus partidas, ajustes, mods ni el código del juego; si algo
+falla, deja todo como estaba) y el juego se vuelve a abrir. A mano:
 
 **Actualizar:** descomprime la versión nueva en una carpeta nueva y abre su `MH3U.exe`; tu partida está en
 `%APPDATA%\MH3U` y se encuentra sola. Si dice que el código del juego es de otra versión, toca **Crear el código del juego
@@ -625,9 +667,12 @@ La versión de PC es el zip `MH3U-PC-<versión>.zip`, con su SHA-256 al lado en 
 revisar el tuyo, en un Símbolo del sistema: `certutil -hashfile MH3U-PC-<versión>.zip SHA256`, y compáralo con ese archivo.
 
 La app también te avisa cuando sale una versión nueva. Como mucho una vez al día le pregunta a GitHub por la última
-versión de este repositorio (no se envía nada más, ni siquiera el modelo del teléfono), y en el próximo inicio ofrece
-abrir la página de la versión. Nunca descarga ni instala nada por su cuenta. Engranaje, **Sistema**, **Buscar
-actualizaciones** lo apaga.
+versión de este repositorio (no se envía nada más, ni siquiera el modelo del teléfono), y en el próximo inicio te avisa.
+Nunca descarga ni instala nada sin ti. Engranaje, **Sistema**, **Buscar actualizaciones** lo apaga. Desde la 1.2 la app
+oficial, y solo ella (firmada con esta clave), se actualiza sola: el APK sale solo de Releases de este repositorio, y antes
+de instalarlo comprueba su SHA-256 con el de la versión, su certificado (la huella de arriba), que sea esta misma app y que
+sea más nueva. Una copia firmada con otra clave sigue con el aviso que abre la página de la versión. La versión de PC
+oficial hace lo mismo con el SHA-256 de su zip, y `MH3U-updater.exe` pone los archivos nuevos.
 
 ## Licencia
 

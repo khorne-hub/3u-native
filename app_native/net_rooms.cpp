@@ -293,6 +293,18 @@ bool net_say(const std::string& text) {
     return true;
 }
 
+// (1.2) The lobby's rooms of this game: MH3U's (USA, the one the port runs). Every other game's left out, as the MHXX
+// port does (its keep_this_game): with the whole lobby listed (40 rooms before), its pages would hold hundreds of rooms
+// of other games, whose players can't hunt with this one
+static void keep_this_game(rooms::LobbyList& list) {
+    auto& all = list.rooms;
+    all.erase(std::remove_if(all.begin(), all.end(),
+                             [](const rooms::LobbyRoom& room) {
+                                 return room.game_id != rooms::kMh3uUsa;
+                             }),
+              all.end());
+}
+
 void net_lobby_fetch(const std::string& url) {
     LobbyState& state = lobby_state();
     {
@@ -304,6 +316,7 @@ void net_lobby_fetch(const std::string& url) {
     }
     std::thread([url, &state] {
         rooms::LobbyList list = rooms::FetchLobby(url, rooms::kMh3uUsa, 6000);  // (MH3U's app: its rooms first)
+        if (list.ok) keep_this_game(list);
         std::lock_guard lock(state.mutex);
         state.lobby.list = std::move(list);
         state.lobby.busy = false;
