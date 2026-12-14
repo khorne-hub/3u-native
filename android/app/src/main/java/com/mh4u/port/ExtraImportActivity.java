@@ -151,7 +151,7 @@ public class ExtraImportActivity extends Activity {
 
         LinearLayout columns = new LinearLayout(this);
         columns.setOrientation(LinearLayout.HORIZONTAL);
-        columns.addView(column(es ? "QUÉ CARPETA ELEGIR" : "WHICH FOLDER TO CHOOSE", es
+        columns.addView(column(es ? "QUÉ CARPETA ELEGIR" : MenuZh.text("WHICH FOLDER TO CHOOSE"), es
                 ? "Las misiones de evento son los archivos quest1 a quest4 de los datos extra del juego (00000AE4).\n"
                   + "• Azahar o Citra: la carpeta del emulador, la que tiene sdmc.\n"
                   + "• Checkpoint o JKSM: la copia de los datos extra (extdata).\n"
@@ -161,13 +161,13 @@ public class ExtraImportActivity extends Activity {
                   + "• Checkpoint or JKSM: the backup of the extra data (extdata).\n"
                   + "• If they come in a .zip, unzip it first.", true),
                 new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
-        columns.addView(column(es ? "QUÉ VA A PASAR" : "WHAT WILL HAPPEN", es
+        columns.addView(column(es ? "QUÉ VA A PASAR" : MenuZh.text("WHAT WILL HAPPEN"), es
                 ? "• Solo se copian los archivos de misiones: tus cazadores y tarjetas de gremio quedan como están.\n"
                   + "• Los archivos de misiones que se reemplazan quedan en una copia, en save_backups.\n"
                   + "• El juego se reinicia: guarda antes lo que no quieras perder."
                 : "• Only the quest files are copied: your hunters and guild cards stay as they are.\n"
                   + "• The quest files they replace are kept in a copy, in save_backups.\n"
-                  + "• The game restarts: save first if you have progress to keep.", false),
+                  + MenuZh.text("• The game restarts: save first if you have progress to keep."), false),
                 new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
         page.addView(columns);
         TextView own = Look.text(this, es ? "La app no incluye ni descarga misiones de evento: las traes tú, bajo tu responsabilidad."
@@ -193,12 +193,12 @@ public class ExtraImportActivity extends Activity {
         LinearLayout row = new LinearLayout(this);
         row.setGravity(Gravity.CENTER);
         row.setPadding(0, 0, 0, Look.dp(this, 10));
-        main = Look.button(this, es ? "Elegir carpeta" : "Choose a folder", true);
+        main = Look.button(this, es ? "Elegir carpeta" : MenuZh.text("Choose a folder"), true);
         main.setOnClickListener(v -> { if (found != null) confirm(); else browse(); });
         LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, Look.dp(this, 46));
         size.setMargins(Look.dp(this, 8), 0, Look.dp(this, 8), 0);
         row.addView(main, size);
-        leave = Look.button(this, es ? "Cancelar" : "Cancel", false);
+        leave = Look.button(this, es ? "Cancelar" : MenuZh.text("Cancel"), false);
         leave.setOnClickListener(v -> finish());
         LinearLayout.LayoutParams size2 = new LinearLayout.LayoutParams(Look.dp(this, 120), Look.dp(this, 46));
         size2.setMargins(Look.dp(this, 8), 0, Look.dp(this, 8), 0);
@@ -223,7 +223,7 @@ public class ExtraImportActivity extends Activity {
         if (Build.VERSION.SDK_INT >= 30 ? !Environment.isExternalStorageManager()
                 : checkSelfPermission(android.Manifest.permission.READ_EXTERNAL_STORAGE) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
             say(es ? "El juego no tiene permiso para leer tus carpetas: elige otra vez la carpeta del juego en Ajustes para darlo."
-                   : "The game has no permission to read your folders: choose the game folder again in Settings to give it.", true);
+                   : MenuZh.text("The game has no permission to read your folders: choose the game folder again in Settings to give it."), true);
             return;
         }
         FolderBrowser.open(this, null, es ? "ELIGE LA CARPETA DE TUS MISIONES DE EVENTO" : "CHOOSE YOUR EVENT QUESTS' FOLDER",
@@ -311,7 +311,7 @@ public class ExtraImportActivity extends Activity {
         found = null;
         main.setEnabled(false);
         leave.setEnabled(false);
-        say(es ? "Revisando la carpeta..." : "Checking the folder...", false);
+        say(es ? "Revisando la carpeta..." : MenuZh.text("Checking the folder..."), false);
         new Thread(() -> {
             Found q = find(dir, 0);
             List<DlcImport.Title> dlc = MH3U_DLC_TITLES ? DlcImport.find(dir) : new ArrayList<>();
@@ -327,7 +327,7 @@ public class ExtraImportActivity extends Activity {
                 leave.setEnabled(true);
                 if (wrong != null) {
                     say(wrong, true);
-                    main.setText(es ? "Elegir carpeta" : "Choose a folder");
+                    main.setText(es ? "Elegir carpeta" : MenuZh.text("Choose a folder"));
                     return;
                 }
                 found = f;
@@ -335,7 +335,7 @@ public class ExtraImportActivity extends Activity {
                         ? f.quests.size() + (f.quests.size() == 1 ? " archivo de misiones encontrado" : " archivos de misiones encontrados") + " (" + names(f) + "). "
                         : f.quests.size() + (f.quests.size() == 1 ? " quest file found" : " quest files found") + " (" + names(f) + "). ";
                 say(quests + dlcLine(f) + (es ? "Al continuar se copian y el juego se reinicia." : "Going on copies them and restarts the game."), false);
-                main.setText(es ? "Importar y reiniciar" : "Import and restart");
+                main.setText(es ? "Importar y reiniciar" : MenuZh.text("Import and restart"));
                 main.requestFocus();
             });
         }).start();
@@ -415,7 +415,7 @@ public class ExtraImportActivity extends Activity {
                         main.setEnabled(true);
                         leave.setEnabled(true);
                         found = null;
-                        main.setText(es ? "Elegir carpeta" : "Choose a folder");
+                        main.setText(es ? "Elegir carpeta" : MenuZh.text("Choose a folder"));
                         say(es ? "No se pudo copiar el DLC (" + e.getMessage() + "). No se cambió nada."
                                : "The DLC could not be copied (" + e.getMessage() + "). Nothing was changed.", true);
                     });
@@ -444,7 +444,7 @@ public class ExtraImportActivity extends Activity {
             found = null;
             main.setEnabled(true);
             leave.setEnabled(true);
-            main.setText(es ? "Elegir carpeta" : "Choose a folder");
+            main.setText(es ? "Elegir carpeta" : MenuZh.text("Choose a folder"));
             return;
         }
         if (!found.quests.isEmpty()) {
@@ -453,7 +453,7 @@ public class ExtraImportActivity extends Activity {
         }
         main.setEnabled(false);
         leave.setEnabled(false);
-        say(es ? "Reiniciando..." : "Restarting...", false);
+        say(es ? "Reiniciando..." : MenuZh.text("Restarting..."), false);
         // the game may hold its extra data open and write it at any moment: the files go in before it starts again
         Intent intent = new Intent(this, PhoenixActivity.class);
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
